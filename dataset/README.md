@@ -8,6 +8,7 @@ The [original data](https://www.goodnotes.com/gnhk), these adapted images and re
 
 - `pages/` contains upright, mostly single-column examples from four regions. The selection includes uneven lighting, ruled paper and colored backgrounds. These were selected by inspecting the inputs before running the pipeline. Scores on this small set do not represent the full test split.
 - `references/` contains one text file per image. The importer groups words by the source line index, sorts each group from left to right and separates words with spaces. It preserves annotation spelling and punctuation, which can include mistakes.
+- `line_boxes.json` contains the outer bounds of each group of word polygons in page pixels, ordered left, top, right, bottom. Only the diagnostic run uses these line locations.
 - `prepare.py` records the selected IDs and preprocessing. Images retain their aspect ratio, fit within 1280 × 1280 pixels and are saved as JPEGs without camera metadata. The C++ program gets the page image alone. It never uses the word boxes or reference text.
 
 ## Full dataset

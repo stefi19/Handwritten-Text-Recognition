@@ -1,0 +1,5 @@
+for language for Communication
+" Use single-word and two-word utterances
+to convey simple and more complex messages
+0 1
+0 0

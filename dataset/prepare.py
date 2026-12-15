@@ -13,16 +13,20 @@ pages = {
 }
 
 
-def transcription(words):
-    lines = {}
+def read_lines(words, scale):
+    groups = {}
     for word in words:
-        line = word["line_idx"]
-        x = word["polygon"]["x0"]
-        lines.setdefault(line, []).append((x, word["text"].strip()))
+        groups.setdefault(word["line_idx"], []).append(word)
     text = []
-    for line in sorted(lines):
-        text.append(" ".join(word for x, word in sorted(lines[line])))
-    return "\n".join(text) + "\n"
+    boxes = []
+    for index in sorted(groups):
+        line = sorted(groups[index], key=lambda word: word["polygon"]["x0"])
+        text.append(" ".join(word["text"].strip() for word in line))
+        xs = [word["polygon"][f"x{i}"] for word in line for i in range(4)]
+        ys = [word["polygon"][f"y{i}"] for word in line for i in range(4)]
+        boxes.append([round(min(xs) * scale), round(min(ys) * scale),
+                      round(max(xs) * scale), round(max(ys) * scale)])
+    return "\n".join(text) + "\n", boxes
 
 
 def prepare():
@@ -31,16 +35,20 @@ def prepare():
     references = Path("dataset/references")
     images.mkdir(exist_ok=True)
     references.mkdir(exist_ok=True)
+    boxes = {}
     for batch in source.iter_batches(batch_size=8):
         for row in batch.to_pylist():
             name = Path(row["filename"]).stem
             if name.removeprefix("eng_") not in pages:
                 continue
             with Image.open(io.BytesIO(row["image"]["bytes"])) as photo:
+                width = photo.width
                 photo.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
                 photo.convert("RGB").save(images / f"{name}.jpg", quality=95)
-            text = transcription(json.loads(row["annotations"]))
+                scale = photo.width / width
+            text, boxes[name] = read_lines(json.loads(row["annotations"]), scale)
             (references / f"{name}.txt").write_text(text, encoding="utf-8")
+    Path("dataset/line_boxes.json").write_text(json.dumps(boxes, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
