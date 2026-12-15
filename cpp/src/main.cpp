@@ -23,7 +23,6 @@ void saveImage(const fs::path &path, const Mat &image) {
 }
 
 void removeOldLines(const fs::path &linesDir) {
-    // Remove only previous numbered line exports, including after a blank input.
     for (const fs::directory_entry& entry : fs::directory_iterator(linesDir)) {
         string name = entry.path().filename().string();
         bool numberedLine = name.size() > 9 && name.substr(0, 5) == "line_" &&
@@ -89,13 +88,11 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        // 1. Find the ink. Keep a grayscale copy for the final line images.
         Mat_<uchar> gray = convertToGrayscale(image);
         Mat_<uchar> denoised = removeNoise(gray);
         Mat_<uchar> binary = binarizeImage(denoised, useOtsu);
         Mat_<uchar> clean = removeSmallComponents(binary);
 
-        // 2. Straighten both images by the same angle.
         double angle = 0;
         if (useDeskew) {
             angle = estimateSkewAngle(clean);
@@ -109,11 +106,9 @@ int main(int argc, char** argv) {
             deskewedBinary = removeSmallComponents(deskewedBinary);
         }
 
-        // 3. Locate the lines from top to bottom.
         vector<Rect> lines = segmentLines(deskewedBinary);
         vector<int> projection = computeHorizontalProjection(deskewedBinary);
 
-        // 4. Save the intermediate steps and one grayscale image per line.
         fs::path debugDir = fs::path(outputDir) / "debug";
         fs::path linesDir = fs::path(outputDir) / "lines";
         fs::create_directories(debugDir);

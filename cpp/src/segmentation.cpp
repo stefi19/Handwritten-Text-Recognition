@@ -11,7 +11,6 @@ struct ComponentInfo {
     Rect bbox;
 };
 
-// Lab 5. Start from one ink pixel and visit all 8-connected neighbors.
 static ComponentInfo bfs_traversal(const Mat_<uchar> &img, Mat_<int> &labels,
                                    int i, int j, int label) {
     queue<Point> Q;
@@ -47,7 +46,7 @@ static ComponentInfo bfs_traversal(const Mat_<uchar> &img, Mat_<int> &labels,
 
 static vector<ComponentInfo> bfs_connected_components(const Mat_<uchar> &img, Mat_<int> &labels) {
     labels = Mat_<int>(img.rows, img.cols, 0);
-    vector<ComponentInfo> components(1);  // Label 0 is the background.
+    vector<ComponentInfo> components(1);
     for (int i = 0; i < img.rows; i++) {
         for (int j = 0; j < img.cols; j++) {
             if (img(i, j) != 0 && labels(i, j) == 0) {
@@ -74,7 +73,6 @@ Mat_<uchar> removeSmallComponents(const Mat_<uchar> &binary, int minArea) {
     return clean;
 }
 
-// Lab 4. Count the ink pixels in each row.
 vector<int> computeHorizontalProjection(const Mat_<uchar> &binary) {
     vector<int> projection(binary.rows, 0);
     for (int i = 0; i < binary.rows; i++) {
@@ -98,7 +96,6 @@ static vector<Rect> findBands(const vector<int> &projection, int width, int rowT
             continue;
         }
 
-        // A few nearly empty rows can still belong to the same line.
         int start = i;
         int last = i;
         while (i < rows) {
@@ -125,7 +122,6 @@ static int verticalOverlap(Rect a, Rect b) {
     return min(a.y + a.height, b.y + b.height) - max(a.y, b.y);
 }
 
-// A stroke crossing two bands would be cut in half. Join those bands first.
 static void mergeConnectedBands(vector<Rect> &bands, const vector<ComponentInfo> &components) {
     for (int i = 1; i < (int)components.size(); i++) {
         Rect box = components[i].bbox;
@@ -155,7 +151,6 @@ static vector<Rect> findLineBounds(const vector<Rect> &bands,
         bool found = false;
         for (int j = 0; j < (int)bands.size(); j++) {
             if (verticalOverlap(box, bands[j]) > 0) {
-                // The union includes the entire letter, even above or below the band.
                 bounds[j] = bounds[j] | box;
                 found = true;
                 break;
@@ -166,7 +161,6 @@ static vector<Rect> findLineBounds(const vector<Rect> &bands,
         }
     }
 
-    // Attach dots and punctuation to the closest line after restoring the letters.
     for (Rect box : detached) {
         int best = -1;
         int bestGap = componentGap + 1;
@@ -185,7 +179,6 @@ static vector<Rect> findLineBounds(const vector<Rect> &bands,
 }
 
 static vector<Rect> addMargins(const vector<Rect> &lines, Size size, int margin) {
-    // Divide whitespace between neighbors so margins do not include another line.
     vector<Rect> padded;
     for (int i = 0; i < (int)lines.size(); i++) {
         int topLimit = 0;
@@ -228,8 +221,6 @@ vector<Rect> segmentLines(const Mat_<uchar> &binary, int minRowPixels, int maxGa
     return addMargins(lines, binary.size(), margin);
 }
 
-// When shrinking, average all pixels covered by the output pixel.
-// Otherwise a thin stroke between two sample points can disappear.
 static uchar averagePixel(const Mat_<uchar> &img, int i, int j, int height, int width) {
     double top = (double)i * img.rows / height;
     double bottom = (double)(i + 1) * img.rows / height;
@@ -268,7 +259,6 @@ Mat_<uchar> normalizeLine(const Mat_<uchar> &gray, const Mat_<uchar> &binary,
         return {};
     }
 
-    // Keep up to two source pixels around the mask for antialiased stroke edges.
     left = max(region.x, left - 2);
     right = min(region.x + region.width - 1, right + 2);
     top = max(region.y, top - 2);
@@ -279,7 +269,6 @@ Mat_<uchar> normalizeLine(const Mat_<uchar> &gray, const Mat_<uchar> &binary,
     Mat_<uchar> line = gray(crop);
     Mat_<uchar> result(targetHeight, width + 2 * padding, (uchar)255);
 
-    // Write only inside the white frame.
     for (int i = 0; i < height; i++) {
         for (int j = 0; j < width; j++) {
             if (height < line.rows) {

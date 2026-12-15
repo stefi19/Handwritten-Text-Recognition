@@ -48,7 +48,6 @@ void testConnectivityAndClosing() {
 }
 
 void testLineResizing() {
-    // One thin stroke in each 4x4 block should still contribute to the average.
     Mat_<uchar> gray(4, 8, (uchar)240);
     Mat_<uchar> mask(4, 8, (uchar)255);
     for (int i = 0; i < gray.rows; i++) {

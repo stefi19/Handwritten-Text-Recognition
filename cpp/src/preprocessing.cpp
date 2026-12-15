@@ -4,7 +4,6 @@
 #include <cmath>
 #include <vector>
 
-// Lab 2. OpenCV reads the channels in blue, green, red order.
 Mat_<uchar> convertToGrayscale(const Mat_<Vec3b> &img) {
     Mat_<uchar> gray(img.rows, img.cols);
     for (int i = 0; i < img.rows; i++) {
@@ -18,10 +17,9 @@ Mat_<uchar> convertToGrayscale(const Mat_<Vec3b> &img) {
     return gray;
 }
 
-// Lab 11. A Gaussian filter can be applied first on rows, then on columns.
 static vector<double> createGaussianKernel1D(int w) {
     if (w == 3) {
-        return {0.25, 0.5, 0.25};  // Lab 9's 3x3 kernel in two passes
+        return {0.25, 0.5, 0.25};
     }
     vector<double> kernel(w);
     double sigma = 0.3 * (w / 2 - 1) + 0.8;
@@ -42,7 +40,6 @@ static Mat_<uchar> applyGaussian1D(const Mat_<uchar> &img, int w) {
     Mat_<double> temp(img.rows, img.cols);
     Mat_<uchar> result(img.rows, img.cols);
 
-    // Repeat the nearest pixel at the edges so white paper stays white.
     for (int i = 0; i < img.rows; i++) {
         for (int j = 0; j < img.cols; j++) {
             double sum = 0;
@@ -70,7 +67,6 @@ Mat_<uchar> removeNoise(const Mat_<uchar> &gray) {
     return applyGaussian1D(gray, 3);
 }
 
-// Lab 3. Count how often each gray level occurs.
 static vector<int> calchist(const Mat_<uchar> &img) {
     vector<int> hist(256, 0);
     for (int i = 0; i < img.rows; i++) {
@@ -88,7 +84,6 @@ static int otsuThreshold(const Mat_<uchar> &gray) {
         totalSum += (double)i * hist[i];
     }
 
-    // Try every split between dark ink and light paper.
     int darkCount = 0;
     double darkSum = 0;
     double bestScore = 0;
@@ -123,7 +118,6 @@ Mat_<uchar> binarizeImage(const Mat_<uchar> &gray, bool useOtsu, int blockSize, 
         localMean = applyGaussian1D(gray, blockSize);
     }
 
-    // Ink is white in the mask, so we can count it in each row.
     for (int i = 0; i < gray.rows; i++) {
         for (int j = 0; j < gray.cols; j++) {
             double threshold = useOtsu ? globalThreshold : localMean(i, j) - thresholdC;
@@ -150,7 +144,6 @@ static double computeProjectionScore(const vector<Point> &points, Size size,
         projection[row]++;
     }
 
-    // Aligned text concentrates foreground into fewer rows, increasing sum(H[y]^2).
     double score = 0;
     for (int y = 0; y < height; y++) {
         score += (double)projection[y] * projection[y];
@@ -161,7 +154,6 @@ static double computeProjectionScore(const vector<Point> &points, Size size,
 double estimateSkewAngle(const Mat_<uchar> &binary, double maxAngle, double angleStep,
                          int maxWidth) {
     CV_Assert(maxAngle >= 0 && maxAngle <= 45 && angleStep > 0 && maxWidth > 0);
-    // Sample the mask at a smaller resolution only while testing angles.
     int width = min(binary.cols, maxWidth);
     double scale = (double)width / binary.cols;
     int height = max(1, (int)round(binary.rows * scale));
@@ -202,7 +194,6 @@ double estimateSkewAngle(const Mat_<uchar> &binary, double maxAngle, double angl
     return bestAngle;
 }
 
-// Interpolate between two pixels on each row, then between the rows.
 uchar bilinearPixel(const Mat_<uchar> &img, double y, double x) {
     x = clamp(x, 0.0, img.cols - 1.0);
     y = clamp(y, 0.0, img.rows - 1.0);
@@ -233,7 +224,6 @@ void deskewImage(const Mat_<uchar> &gray, const Mat_<uchar> &binary, double angl
     Mat_<uchar> rotatedGray(height, width, (uchar)255);
     Mat_<uchar> rotatedBinary(height, width, (uchar)0);
 
-    // Work backwards from each output pixel so the rotation leaves no holes.
     for (int i = 0; i < height; i++) {
         for (int j = 0; j < width; j++) {
             double x = j - (width - 1) / 2.0;
@@ -252,7 +242,6 @@ void deskewImage(const Mat_<uchar> &gray, const Mat_<uchar> &binary, double angl
     deskewedBinary = rotatedBinary;
 }
 
-// Lab 7. Use only the left and right neighbors to avoid joining rows.
 Mat_<uchar> closeSmallGaps(const Mat_<uchar> &binary) {
     Mat_<uchar> dilated(binary.rows, binary.cols);
     Mat_<uchar> closed(binary.rows, binary.cols);
