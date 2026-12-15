@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
         Mat_<uchar> gray = convertToGrayscale(image);
         Mat_<uchar> denoised = removeNoise(gray);
         Mat_<uchar> binary = binarizeImage(denoised, useOtsu);
-        Mat_<uchar> clean = removeSmallComponents(binary);
+        Mat_<uchar> clean = removePageLines(binary);
 
         double angle = 0;
         if (useDeskew) {

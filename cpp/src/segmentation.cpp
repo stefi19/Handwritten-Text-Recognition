@@ -73,6 +73,62 @@ Mat_<uchar> removeSmallComponents(const Mat_<uchar> &binary, int minArea) {
     return clean;
 }
 
+static Mat_<uchar> removeHorizontalRules(const Mat_<uchar> &binary) {
+    Mat_<uchar> clean = binary.clone();
+    int minLength = max(40, binary.cols / 20);
+    for (int i = 0; i < binary.rows; i++) {
+        int start = 0;
+        for (int j = 0; j <= binary.cols; j++) {
+            if (j < binary.cols && binary(i, j) != 0) {
+                continue;
+            }
+            if (j - start >= minLength) {
+                for (int x = start; x < j; x++) {
+                    if (i < 4 || i + 4 >= clean.rows || binary(i - 4, x) == 0 || binary(i + 4, x) == 0) {
+                        clean(i, x) = 0;
+                    }
+                }
+            }
+            start = j + 1;
+        }
+    }
+
+    return clean;
+}
+
+Mat_<uchar> removePageLines(const Mat_<uchar> &binary) {
+    Mat_<uchar> clean = removeHorizontalRules(binary);
+    Mat_<int> labels;
+    vector<ComponentInfo> components = bfs_connected_components(clean, labels);
+    int minStroke = clamp(min(binary.rows, binary.cols) / 100, 4, 10);
+    vector<int> verticalRuns(components.size(), 0);
+    for (int j = 0; j < clean.cols; j++) {
+        int length = 0;
+        for (int i = 0; i < clean.rows; i++) {
+            if (clean(i, j) == 0) {
+                length = 0;
+            } else {
+                length++;
+                if (length == minStroke) {
+                    verticalRuns[labels(i, j)]++;
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < clean.rows; i++) {
+        for (int j = 0; j < clean.cols; j++) {
+            int label = labels(i, j);
+            Rect box = components[label].bbox;
+            bool pageEdge = box.height > 24 && box.height > 6 * box.width;
+            if (verticalRuns[label] < 3 || pageEdge) {
+                clean(i, j) = 0;
+            }
+        }
+    }
+    return clean;
+}
+
 vector<int> computeHorizontalProjection(const Mat_<uchar> &binary) {
     vector<int> projection(binary.rows, 0);
     for (int i = 0; i < binary.rows; i++) {
@@ -122,41 +178,24 @@ static int verticalOverlap(Rect a, Rect b) {
     return min(a.y + a.height, b.y + b.height) - max(a.y, b.y);
 }
 
-static void mergeConnectedBands(vector<Rect> &bands, const vector<ComponentInfo> &components) {
-    for (int i = 1; i < (int)components.size(); i++) {
-        Rect box = components[i].bbox;
-        int first = -1;
-        int last = -1;
-        for (int j = 0; j < (int)bands.size(); j++) {
-            if (verticalOverlap(box, bands[j]) > 0) {
-                if (first == -1) {
-                    first = j;
-                }
-                last = j;
-            }
-        }
-        if (last > first) {
-            bands[first] = bands[first] | bands[last];
-            bands.erase(bands.begin() + first + 1, bands.begin() + last + 1);
-        }
-    }
-}
-
 static vector<Rect> findLineBounds(const vector<Rect> &bands,
                                    const vector<ComponentInfo> &components, int componentGap) {
     vector<Rect> bounds(bands.size());
     vector<Rect> detached;
     for (int i = 1; i < (int)components.size(); i++) {
         Rect box = components[i].bbox;
-        bool found = false;
+        int best = -1;
+        int bestOverlap = 0;
         for (int j = 0; j < (int)bands.size(); j++) {
-            if (verticalOverlap(box, bands[j]) > 0) {
-                bounds[j] = bounds[j] | box;
-                found = true;
-                break;
+            int overlap = verticalOverlap(box, bands[j]);
+            if (overlap > bestOverlap) {
+                best = j;
+                bestOverlap = overlap;
             }
         }
-        if (!found) {
+        if (best >= 0) {
+            bounds[best] = bounds[best] | box;
+        } else {
             detached.push_back(box);
         }
     }
@@ -165,6 +204,9 @@ static vector<Rect> findLineBounds(const vector<Rect> &bands,
         int best = -1;
         int bestGap = componentGap + 1;
         for (int j = 0; j < (int)bounds.size(); j++) {
+            if (bounds[j].empty()) {
+                continue;
+            }
             int gap = max(0, -verticalOverlap(box, bounds[j]));
             if (gap < bestGap) {
                 bestGap = gap;
@@ -175,7 +217,28 @@ static vector<Rect> findLineBounds(const vector<Rect> &bands,
             bounds[best] = bounds[best] | box;
         }
     }
+
     return bounds;
+}
+
+static vector<Rect> separateLines(const vector<Rect> &bands, const vector<Rect> &bounds) {
+    vector<Rect> lines;
+    int previous = -1;
+    for (int i = 0; i < (int)bounds.size(); i++) {
+        Rect box = bounds[i];
+        if (box.empty()) {
+            continue;
+        }
+        if (previous != -1 && verticalOverlap(lines.back(), box) > min(lines.back().height, box.height) / 4) {
+            int middle = (bands[previous].y + bands[previous].height + bands[i].y) / 2;
+            Rect both = lines.back() | box;
+            lines.back() = Rect(both.x, both.y, both.width, middle - both.y);
+            box = Rect(both.x, middle, both.width, both.y + both.height - middle);
+        }
+        lines.push_back(box);
+        previous = i;
+    }
+    return lines;
 }
 
 static vector<Rect> addMargins(const vector<Rect> &lines, Size size, int margin) {
@@ -208,16 +271,27 @@ vector<Rect> segmentLines(const Mat_<uchar> &binary, int minRowPixels, int maxGa
     for (int count : projection) {
         peak = max(peak, count);
     }
-    int rowThreshold = max(minRowPixels, (int)round(peak * rowThresholdRatio));
-    vector<Rect> bands = findBands(projection, binary.cols, rowThreshold, maxGap,
+    int radius = max(12, binary.rows / 30);
+    vector<int> active = projection;
+    for (int i = 0; i < binary.rows; i++) {
+        int localPeak = 0;
+        for (int j = max(0, i - radius); j <= min(binary.rows - 1, i + radius); j++) {
+            localPeak = max(localPeak, projection[j]);
+        }
+        int threshold = (int)round(max(peak / 5, localPeak) * rowThresholdRatio);
+        if (projection[i] < threshold) {
+            active[i] = 0;
+        }
+    }
+    vector<Rect> bands = findBands(active, binary.cols, minRowPixels, maxGap,
                                    minLineHeight, minLinePixels);
     if (bands.empty()) {
         return {};
     }
     Mat_<int> labels;
     vector<ComponentInfo> components = bfs_connected_components(binary, labels);
-    mergeConnectedBands(bands, components);
-    vector<Rect> lines = findLineBounds(bands, components, componentGap);
+    vector<Rect> bounds = findLineBounds(bands, components, componentGap);
+    vector<Rect> lines = separateLines(bands, bounds);
     return addMargins(lines, binary.size(), margin);
 }
 

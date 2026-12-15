@@ -1,14 +1,4 @@
-0 1
-Non-limished product , includes materials .
-# not , and # if
-to the products
-0
-0
-0 0000
-0 0000000000000000000
-1905 06
-new
-no
-no
-no
-n.
+Non-finished product , includes materials
+and instruction . The box contains a detail
+intervention booklet and all necessary parts
+for the products

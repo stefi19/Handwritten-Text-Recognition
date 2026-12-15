@@ -57,12 +57,15 @@ The [dataset folder](dataset/) includes 14 reviewed GNHK test pages, 82 referenc
 
 | Input to the same TrOCR checkpoint | Images | Character error rate | Word error rate |
 | --- | ---: | ---: | ---: |
-| [Automatic C++ crops](results/scores.csv) | 74 | 76.66% | 100.00% |
+| [Previous C++ crops](https://github.com/stefi19/Handwritten-Text-Recognition/blob/5d86230ac69a1963070bb0d5446ca7f3bedac7ac/results/scores.csv) | 74 | 76.66% | 100.00% |
+| [Current C++ crops](results/scores.csv) | 82 | 14.26% | 47.72% |
 | [Crops from annotated locations](results/annotated/scores.csv) | 82 | 13.33% | 50.40% |
 
 The automatic run uses the default C++ settings. The comparison uses the dataset's word polygons to form one rectangle per line and crops it directly from the color page. It bypasses deskewing, line detection and grayscale normalization. The difference measures the combined effect of those steps. The comparison requires known line positions and cannot be used to predict text from a new page.
 
-For example, the [automatic boxes on eng_AS_059](results/eng_AS_059/debug/06_detected_lines.png) include notebook rules. Compare the [automatic text](results/eng_AS_059/recognized.txt), [text from annotated boxes](results/annotated/eng_AS_059.txt) and [reference](dataset/references/eng_AS_059.txt). On [eng_AF_031](results/eng_AF_031/debug/06_detected_lines.png) the detector merged seven lines into one. TrOCR can invent words when a crop contains multiple lines or no writing.
+The C++ detector matched the reference line count on 14 of 14 pages, up from 1 of 14. On [eng_AS_059](results/eng_AS_059/debug/06_detected_lines.png), ignoring notebook rules reduced 22 crops to 13. On [eng_AF_031](results/eng_AF_031/debug/06_detected_lines.png), separating touching lines recovered seven crops from a single merged box.
+
+We used these pages to tune the detector. It reads only the photographs, but scores on new pages may differ. Even with the right line count, boxes can clip faint letters or include background. Compare the [automatic text](results/eng_EU_144/recognized.txt) with the [reference](dataset/references/eng_EU_144.txt) to see how TrOCR handles the handwritten times.
 
 To reproduce the results from the repository root, build the executable and activate the environment above. These commands refresh the tracked examples.
 
@@ -94,6 +97,10 @@ In [preprocessing.cpp](cpp/src/preprocessing.cpp), `convertToGrayscale` reads bl
 
 ### 2. Straighten the page
 
+First, `removePageLines` in [segmentation.cpp](cpp/src/segmentation.cpp) scans each row for long horizontal marks. It removes them from the mask, keeping pixels where a letter crosses a rule. The grayscale image stays intact.
+
+We label connected pixels with a queue, then scan each column. A vertical run is a sequence of ink pixels in that column. We count runs at least 4 to 10 pixels tall, depending on the page size. We discard groups with fewer than three such runs and long, thin vertical edges. This keeps notebook rules and page borders from dominating the angle estimate.
+
 `estimateSkewAngle` tries angles from −12° to +12°. It predicts which row each ink pixel would land on and counts the pixels in each row. When the lines are horizontal, more ink lands in the same rows. Squaring the row counts and adding them gives a larger score for that alignment.
 
 The search first uses 0.5° steps and then 0.1° steps near the best angle. Only this search samples the page at a reduced width.
@@ -108,10 +115,10 @@ In [segmentation.cpp](cpp/src/segmentation.cpp), `bfs_traversal` starts at one i
 
 `segmentLines` follows four steps.
 
-1. Count the ink pixels in each row, as in the Lab 4 horizontal projection. A row is active if it has at least three ink pixels and reaches 5% of the busiest row, rounded to the nearest pixel.
-2. Scan from top to bottom. A band can contain up to five consecutive weak rows. Keep bands at least eight pixels tall with at least 40 ink pixels.
-3. Expand each band to include complete strokes. If one stroke crosses two bands, merge them. Attach detached dots and punctuation to the closest line within eight rows.
-4. Add up to three pixels of margin, sharing the empty space between neighboring lines.
+1. Count the ink pixels in each row, as in the Lab 4 horizontal projection. Use a threshold of 25% of the busiest nearby row, with a minimum of about 5% of the page peak and at least three pixels. This lets a short last line pass while ignoring thin connections between fuller lines.
+2. Scan from top to bottom. A band can contain up to five consecutive weak rows. Keep bands at least eight pixels tall with at least 40 ink pixels in active rows.
+3. Assign each connected stroke to the band it overlaps most. Attach any remaining detached marks within eight rows of a line.
+4. If two boxes overlap by more than a quarter of the shorter box's height, split them halfway between the bands. Add up to three pixels of margin on each side.
 
 ### 4. Save the lines
 
@@ -141,7 +148,7 @@ The first binary image shows the threshold result before cleanup. The second sho
 
 ## Tests
 
-[The C++ tests](tests/pipeline_tests.cpp) check channel order, Gaussian weights, local and global thresholds, diagonal connectivity, gap closing, projection counts, detached dots, overlapping strokes, borders, blank pages, resizing, padding and rotation in both directions. OpenCV drawing functions create the test fixtures.
+[The C++ tests](tests/pipeline_tests.cpp) check channel order, Gaussian weights, local and global thresholds, diagonal connectivity, gap closing, projection counts, detached dots, overlapping strokes, ruled pages, short final lines, borders, blank pages, resizing, padding and rotation in both directions. OpenCV drawing functions create the test fixtures.
 
 Two [HTRPipeline samples](https://github.com/githubharald/HTRPipeline/tree/master/data) gave 5 and 11 lines with both threshold modes. The first page also gave 5 lines when tilted by ±7°. These two additional checks measure line counts only.
 

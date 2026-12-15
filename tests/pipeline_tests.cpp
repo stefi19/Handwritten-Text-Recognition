@@ -189,6 +189,37 @@ void testGapsAndBorders() {
           "Overlapping component heights must preserve full strokes");
 }
 
+void testRuledPage() {
+    Mat_<uchar> page(160, 300, (uchar)0);
+    rectangle(page, Rect(3, 0, 3, 160), Scalar(255), FILLED);
+    rectangle(page, Rect(30, 25, 12, 20), Scalar(255), FILLED);
+    rectangle(page, Rect(90, 25, 3, 22), Scalar(255), FILLED);
+    rectangle(page, Rect(40, 84, 12, 20), Scalar(255), FILLED);
+    line(page, Point(0, 35), Point(299, 35), Scalar(255));
+    line(page, Point(0, 65), Point(299, 65), Scalar(255));
+
+    Mat_<uchar> clean = removePageLines(page);
+    check(clean(35, 70) == 0 && clean(65, 70) == 0, "Remove horizontal rules");
+    check(clean(35, 33) == 255 && clean(35, 91) == 255, "Keep strokes crossing a rule");
+    check(clean(12, 4) == 0 && page(35, 70) == 255, "Remove page edge and preserve input");
+    check(segmentLines(clean).size() == 2, "Two lines on ruled paper");
+}
+
+void testUnevenLines() {
+    Mat_<uchar> page(180, 250, (uchar)0);
+    rectangle(page, Rect(10, 10, 200, 15), Scalar(255), FILLED);
+    rectangle(page, Rect(10, 65, 100, 15), Scalar(255), FILLED);
+    rectangle(page, Rect(170, 65, 10, 15), Scalar(255), FILLED);
+    line(page, Point(175, 24), Point(175, 65), Scalar(255));
+    rectangle(page, Rect(10, 135, 15, 12), Scalar(255), FILLED);
+
+    vector<Rect> lines = segmentLines(page);
+    check(lines.size() == 3, "A touching stroke must not join two full lines");
+    check(lines[0].y + lines[0].height <= lines[1].y, "Separate deeply overlapping boxes");
+    check(lines[1].contains(Point(175, 70)), "Keep the lower part of a touching stroke");
+    check(lines[2].contains(Point(10, 135)), "Keep a short last line");
+}
+
 void testRotationAndSkew() {
     Mat gray(280, 800, CV_8UC1, Scalar(255));
     putText(gray, "Handwritten text recognition", Point(35, 60),
@@ -246,6 +277,8 @@ int main() {
         testThresholds();
         testLineBounds();
         testGapsAndBorders();
+        testRuledPage();
+        testUnevenLines();
         testRotationAndSkew();
         cout << "All pipeline checks passed.\n";
     } catch (const exception& error) {
