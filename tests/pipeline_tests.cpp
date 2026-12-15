@@ -1,6 +1,8 @@
 #include "preprocessing.h"
 #include "segmentation.h"
 
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -10,6 +12,59 @@ void check(bool condition, const string& message) {
     if (!condition) {
         throw runtime_error(message);
     }
+}
+
+void testGrayscaleAndGaussian() {
+    Mat_<Vec3b> colors(1, 3);
+    colors(0, 0) = Vec3b(255, 0, 0);
+    colors(0, 1) = Vec3b(0, 255, 0);
+    colors(0, 2) = Vec3b(0, 0, 255);
+    Mat_<uchar> gray = convertToGrayscale(colors);
+    check(gray(0, 0) == 29 && gray(0, 1) == 150 && gray(0, 2) == 76, "BGR weights");
+
+    Mat_<uchar> dot(5, 5, (uchar)0);
+    dot(2, 2) = 160;
+    Mat_<uchar> blurred = removeNoise(dot);
+    check(blurred(2, 2) == 40 && blurred(2, 1) == 20 && blurred(1, 1) == 10,
+          "The 3x3 Gaussian weights must be 4, 2 and 1 divided by 16");
+    Mat_<uchar> paper(1, 1, (uchar)235);
+    check(removeNoise(paper)(0, 0) == 235, "Filtering at the edge must preserve constant paper");
+    check(binarizeImage(paper)(0, 0) == 0, "Threshold window larger than the image");
+}
+
+void testConnectivityAndClosing() {
+    Mat_<uchar> dots(5, 5, (uchar)0);
+    dots(0, 0) = dots(1, 1) = dots(2, 2) = 255;
+    dots(4, 4) = 255;
+    Mat_<uchar> clean = removeSmallComponents(dots, 3);
+    check(countNonZero(clean) == 3 && clean(4, 4) == 0, "Diagonal ink belongs together");
+
+    Mat_<uchar> strokes(5, 12, (uchar)0);
+    strokes(1, 0) = strokes(1, 3) = strokes(1, 7) = strokes(3, 3) = 255;
+    Mat_<uchar> closed = closeSmallGaps(strokes);
+    check(closed(1, 0) == 255 && closed(1, 1) == 255 && closed(1, 2) == 255,
+          "Fill a two-pixel gap at the left edge");
+    check(closed(1, 5) == 0 && closed(2, 3) == 0, "Leave wider and vertical gaps open");
+}
+
+void testLineResizing() {
+    // One thin stroke in each 4x4 block should still contribute to the average.
+    Mat_<uchar> gray(4, 8, (uchar)240);
+    Mat_<uchar> mask(4, 8, (uchar)255);
+    for (int i = 0; i < gray.rows; i++) {
+        gray(i, 0) = gray(i, 7) = 0;
+    }
+    Mat_<uchar> small = normalizeLine(gray, mask, Rect(0, 0, 8, 4), 1, 0);
+    check(small.cols == 2 && small(0, 0) == 180 && small(0, 1) == 180,
+          "Thin edge strokes survive downsampling");
+
+    Mat_<uchar> pair(1, 2);
+    pair(0, 0) = 0;
+    pair(0, 1) = 200;
+    Mat_<uchar> large = normalizeLine(pair, mask(Rect(0, 0, 2, 1)), Rect(0, 0, 2, 1), 4, 1);
+    check(large.cols == 6 && large(1, 1) == 0 && large(1, 2) == 50 &&
+          large(1, 3) == 150 && large(1, 4) == 200, "Bilinear enlargement");
+    check(large(0, 2) == 255 && large(1, 5) == 255, "White frame around enlarged line");
 }
 
 void testProjectionAndNoise() {
@@ -32,6 +87,20 @@ void testProjectionAndNoise() {
 }
 
 void testThresholds() {
+    Mat_<uchar> page(9, 20, (uchar)220);
+    for (int i = 0; i < page.rows; i++) {
+        for (int j = 0; j < 10; j++) {
+            page(i, j) = 90;
+        }
+    }
+    page(4, 4) = 40;
+    page(4, 15) = 170;
+    Mat_<uchar> adaptive = binarizeImage(page, false, 5, 15);
+    check(adaptive(4, 4) == 255 && adaptive(4, 15) == 255 && adaptive(2, 2) == 0,
+          "Local threshold follows two different paper brightness levels");
+    Mat_<uchar> otsu = binarizeImage(page, true);
+    check(otsu(2, 2) == 255 && otsu(4, 15) == 0, "Otsu uses one split for the whole page");
+
     Mat image(100, 200, CV_8UC3, Scalar(255, 255, 255));
     rectangle(image, Rect(30, 30, 80, 20), Scalar(0, 0, 0), FILLED);
     Mat gray = convertToGrayscale(image);
@@ -171,6 +240,9 @@ void testRotationAndSkew() {
 
 int main() {
     try {
+        testGrayscaleAndGaussian();
+        testConnectivityAndClosing();
+        testLineResizing();
         testProjectionAndNoise();
         testThresholds();
         testLineBounds();

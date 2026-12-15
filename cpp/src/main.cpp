@@ -1,6 +1,7 @@
 #include "preprocessing.h"
 #include "segmentation.h"
 
+#include <opencv2/imgcodecs.hpp>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
@@ -15,9 +16,26 @@ void printUsage() {
          << "       [--threshold adaptive|otsu] [--no-deskew] [--close]\n";
 }
 
-void saveImage(const fs::path& path, const Mat& image) {
+void saveImage(const fs::path &path, const Mat &image) {
     if (!imwrite(path.string(), image)) {
         throw runtime_error("Could not save image: " + path.string());
+    }
+}
+
+void removeOldLines(const fs::path &linesDir) {
+    // Remove only previous numbered line exports, including after a blank input.
+    for (const fs::directory_entry& entry : fs::directory_iterator(linesDir)) {
+        string name = entry.path().filename().string();
+        bool numberedLine = name.size() > 9 && name.substr(0, 5) == "line_" &&
+                            name.substr(name.size() - 4) == ".png";
+        for (int i = 5; numberedLine && i < (int)name.size() - 4; i++) {
+            if (name[i] < '0' || name[i] > '9') {
+                numberedLine = false;
+            }
+        }
+        if (entry.is_regular_file() && numberedLine) {
+            fs::remove(entry.path());
+        }
     }
 }
 
@@ -64,66 +82,44 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    const int blockSize = 31;
-    const double thresholdC = 15;
-    const double maxSkewAngle = 12;
-    const double angleStep = 0.5;
-    const int minComponentArea = 3;
-    const int minRowPixels = 3;
-    const double rowThresholdRatio = 0.05;
-    const int maxGap = 5;
-    const int minLineHeight = 8;
-    const int minLinePixels = 40;
-    const int componentGap = 8;
-    const int cropMargin = 3;
-    const int targetHeight = 32;
-    const int padding = 2;
-
     try {
-        Mat image = imread(inputPath, IMREAD_COLOR);
+        Mat_<Vec3b> image = imread(inputPath, IMREAD_COLOR);
         if (image.empty()) {
             cerr << "Could not read image: " << inputPath << '\n';
             return 1;
         }
-        Mat gray = convertToGrayscale(image);
-        Mat denoised = removeNoise(gray);
-        Mat binary = binarizeImage(denoised, useOtsu, blockSize, thresholdC);
-        Mat clean = removeSmallComponents(binary, minComponentArea);
+
+        // 1. Find the ink. Keep a grayscale copy for the final line images.
+        Mat_<uchar> gray = convertToGrayscale(image);
+        Mat_<uchar> denoised = removeNoise(gray);
+        Mat_<uchar> binary = binarizeImage(denoised, useOtsu);
+        Mat_<uchar> clean = removeSmallComponents(binary);
+
+        // 2. Straighten both images by the same angle.
         double angle = 0;
         if (useDeskew) {
-            angle = estimateSkewAngle(clean, maxSkewAngle, angleStep);
+            angle = estimateSkewAngle(clean);
         }
-
         Mat deskewedGray, deskewedBinary;
         deskewImage(denoised, clean, angle, deskewedGray, deskewedBinary);
         if (useClosing) {
             deskewedBinary = closeSmallGaps(deskewedBinary);
         }
-        deskewedBinary = removeSmallComponents(deskewedBinary, minComponentArea);
-        vector<int> projection = computeHorizontalProjection(deskewedBinary);
-        vector<Rect> lines = segmentLines(deskewedBinary, minRowPixels, maxGap,
-                                          minLineHeight, minLinePixels, componentGap,
-                                          cropMargin, rowThresholdRatio);
+        if (angle != 0 || useClosing) {
+            deskewedBinary = removeSmallComponents(deskewedBinary);
+        }
 
+        // 3. Locate the lines from top to bottom.
+        vector<Rect> lines = segmentLines(deskewedBinary);
+        vector<int> projection = computeHorizontalProjection(deskewedBinary);
+
+        // 4. Save the intermediate steps and one grayscale image per line.
         fs::path debugDir = fs::path(outputDir) / "debug";
         fs::path linesDir = fs::path(outputDir) / "lines";
         fs::create_directories(debugDir);
         fs::create_directories(linesDir);
 
-        // Remove only previous numbered line exports, including after a blank input.
-        for (const fs::directory_entry& entry : fs::directory_iterator(linesDir)) {
-            string name = entry.path().filename().string();
-            bool numberedLine = name.size() > 9 && name.substr(0, 5) == "line_" &&
-                                name.substr(name.size() - 4) == ".png";
-            for (int i = 5; numberedLine && i < (int)name.size() - 4; i++) {
-                if (name[i] < '0' || name[i] > '9') {
-                    numberedLine = false;
-                }
-            }
-            if (entry.is_regular_file() && numberedLine) {
-                fs::remove(entry.path());
-            }
-        }
+        removeOldLines(linesDir);
 
         saveImage(debugDir / "01_grayscale.png", gray);
         saveImage(debugDir / "02_denoised.png", denoised);
@@ -134,8 +130,7 @@ int main(int argc, char** argv) {
         saveImage(debugDir / "06_detected_lines.png", drawDetectedLines(deskewedGray, lines));
 
         for (int i = 0; i < (int)lines.size(); i++) {
-            Mat normalized = normalizeLine(deskewedGray, deskewedBinary, lines[i],
-                                           targetHeight, padding);
+            Mat_<uchar> normalized = normalizeLine(deskewedGray, deskewedBinary, lines[i]);
             ostringstream name;
             name << "line_" << setw(2) << setfill('0') << i << ".png";
             saveImage(linesDir / name.str(), normalized);

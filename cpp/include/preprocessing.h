@@ -1,16 +1,17 @@
 #pragma once
 
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
 
 using namespace std;
 using namespace cv;
 
-Mat convertToGrayscale(const Mat& image);
-Mat removeNoise(const Mat& gray);
-Mat binarizeImage(const Mat& gray, bool useOtsu = false,
-                  int blockSize = 31, double thresholdC = 15);
-double estimateSkewAngle(const Mat& binary, double maxAngle = 12,
+Mat_<uchar> convertToGrayscale(const Mat_<Vec3b> &img);
+Mat_<uchar> removeNoise(const Mat_<uchar> &gray);
+Mat_<uchar> binarizeImage(const Mat_<uchar> &gray, bool useOtsu = false,
+                          int blockSize = 31, double thresholdC = 15);
+double estimateSkewAngle(const Mat_<uchar> &binary, double maxAngle = 12,
                          double angleStep = 0.5, int maxWidth = 1000);
-void deskewImage(const Mat& gray, const Mat& binary, double angle,
-                 Mat& deskewedGray, Mat& deskewedBinary);
-Mat closeSmallGaps(const Mat& binary);
+uchar bilinearPixel(const Mat_<uchar> &img, double y, double x);
+void deskewImage(const Mat_<uchar> &gray, const Mat_<uchar> &binary, double angle,
+                 Mat &deskewedGray, Mat &deskewedBinary);
+Mat_<uchar> closeSmallGaps(const Mat_<uchar> &binary);
